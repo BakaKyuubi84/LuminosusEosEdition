@@ -36,6 +36,25 @@ jobs:
           echo "$archs"
           [[ "$archs" == *"${{ matrix.arch }}"* ]]
 
+      - name: Inspect bundle and smoke-test launch
+        run: |
+          APP=build-macos-${{ matrix.arch }}/luminosus.app
+          echo "--- qt.conf"; cat "$APP/Contents/Resources/qt.conf" || true
+          echo "--- plugins"; find "$APP/Contents/PlugIns" -name '*.dylib' | head -50
+          echo "--- frameworks"; ls "$APP/Contents/Frameworks"
+          echo "--- cocoa plugin deps"; otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" || true
+          echo "--- non-bundled deps (should be system only)"
+          find "$APP" -type f \( -name '*.dylib' -o -perm +111 \) -exec otool -L {} \; 2>/dev/null \
+            | grep -E '^\s+/(opt|usr/local)/' | sort -u || true
+          echo "--- launch"
+          QT_DEBUG_PLUGINS=1 "$APP/Contents/MacOS/luminosus" > launch.log 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 $pid 2>/dev/null; then echo "App still running after 15s: OK"; kill $pid; status=0
+          else wait $pid; status=$?; echo "App exited with status $status"; fi
+          tail -80 launch.log
+          exit $status
+
       - uses: actions/upload-artifact@v4
         with:
           name: Luminosus-macOS-${{ matrix.arch }}
