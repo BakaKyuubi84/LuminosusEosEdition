@@ -56,7 +56,7 @@ public:
      */
     explicit EosOSCManager(MainController* controller);
 
-    virtual void OSCDiscoveryClientClient_Log(const QString &) override {}
+    virtual void OSCDiscoveryClientClient_Log(const QString& text) override { qInfo() << "[Eos Discovery]" << text; }
     virtual void OSCDiscoveryClientClient_Found(const OSCDiscoveryClient::sDiscoveryServer& server) override;
 
 signals:
