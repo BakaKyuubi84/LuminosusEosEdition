@@ -249,56 +249,80 @@ BlockBase {
                     width: parent.width
                 }
             }
-            ListView {
-                id: list
+            CustomTouchArea {
+                // scrollable list of input / output devices,
+                // shows at most 8 entries (accepting scroll events keeps the canvas from moving):
                 width: parent.width
-                height: count * 30*dp
-                model: controller.audioEngine().getDeviceNameList()
-                // prevent async buffering that can cause segfaults:
-                cacheBuffer: 0
-                delegate: Row {
-                    width: parent.width
-                    height: 30*dp
-                    onVisibleChanged: {
-                        if (visible) {
-                            timer.start()
-                        } else {
-                            timer.stop()
-                        }
+                height: Math.min(list.count, 8) * 30*dp
+                onScrollEvent: scrollEventWasAccepted()
+
+                ListView {
+                    id: list
+                    anchors.fill: parent
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: controller.audioEngine().getDeviceNameList()
+                    // prevent async buffering that can cause segfaults:
+                    cacheBuffer: 0
+                    // show the selected device when the settings are opened:
+                    Component.onCompleted: {
+                        var index = model.indexOf(block.getInputName())
+                        if (index >= 0) positionViewAtIndex(index, ListView.Contain)
                     }
-                    ButtonSideLine {
-                        id: button
+                    delegate: Row {
                         width: parent.width
                         height: 30*dp
-                        text: modelData
-                        onPress: block.setInputByName(modelData)
-                        marked: modelData === block.getInputName()
-                        wrap: true
-                        allUpperCase: false
-                        text_area.horizontalAlignment: Text.AlignLeft
-                        text_area.anchors.leftMargin: 5*dp
-                        Connections {
-                            target: block
-                            onInputChanged: button.marked = modelData === block.getInputName()
+                        onVisibleChanged: {
+                            if (visible) {
+                                timer.start()
+                            } else {
+                                timer.stop()
+                            }
                         }
+                        ButtonSideLine {
+                            id: button
+                            width: parent.width
+                            height: 30*dp
+                            text: modelData
+                            onPress: block.setInputByName(modelData)
+                            marked: modelData === block.getInputName()
+                            wrap: true
+                            allUpperCase: false
+                            text_area.horizontalAlignment: Text.AlignLeft
+                            text_area.anchors.leftMargin: 5*dp
+                            Connections {
+                                target: block
+                                onInputChanged: button.marked = modelData === block.getInputName()
+                            }
 
-                        Rectangle {
-                            id: bar
-                            x: 0
-                            y: 0
-                            height: parent.height
-                            width: 0
-                            color: Qt.rgba(1, 1, 1, 0.15)
-                        }
-                        Timer {
-                            id: timer
-                            interval: 50; running: true; repeat: true
-                            onTriggered: {
-                                var factor = controller.audioEngine().getMaxLevelOfDevice(modelData)
-                                bar.width = parent.width * factor
+                            Rectangle {
+                                id: bar
+                                x: 0
+                                y: 0
+                                height: parent.height
+                                width: 0
+                                color: Qt.rgba(1, 1, 1, 0.15)
+                            }
+                            Timer {
+                                id: timer
+                                interval: 50; running: true; repeat: true
+                                onTriggered: {
+                                    var factor = controller.audioEngine().getMaxLevelOfDevice(modelData)
+                                    bar.width = parent.width * factor
+                                }
                             }
                         }
                     }
+                }
+
+                Rectangle {  // scroll position indicator
+                    visible: list.contentHeight > list.height
+                    anchors.right: parent.right
+                    width: 3*dp
+                    radius: width / 2
+                    color: "#aaa"
+                    y: list.visibleArea.yPosition * list.height
+                    height: list.visibleArea.heightRatio * list.height
                 }
             }
         }
