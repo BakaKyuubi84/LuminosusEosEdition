@@ -163,6 +163,18 @@ public:
     void addReference(void* ref);
 
     /**
+     * @brief setSystemOutputSource makes this analyzer capture what is played on an
+     * audio output device instead of recording an input device (macOS 14.2+ only)
+     * @param deviceUid Core Audio UID of the output device, empty for all system audio
+     */
+    void setSystemOutputSource(const QString& deviceUid);
+
+    /**
+     * @brief isSystemOutput returns true if this analyzer captures an audio output
+     */
+    bool isSystemOutput() const { return m_isSystemOutput; }
+
+    /**
      * @brief removeReference unregisters an interested object
      * @param ref a pointer to an object previously registered with addReference()
      */
@@ -301,6 +313,17 @@ private:
      */
     void initAudio(QAudioDeviceInfo info);
 
+    /**
+     * @brief startSystemOutputCapture starts capturing the audio output (macOS only)
+     * @return true on success, m_audioRecordDevice is set then
+     */
+    bool startSystemOutputCapture();
+
+    /**
+     * @brief stopSystemOutputCapture stops capturing the audio output
+     */
+    void stopSystemOutputCapture();
+
     void createAudioInputForMusic();
     void createAudioInputForSpeech();
 
@@ -365,6 +388,8 @@ protected:
     QAudioFormat m_audioFormat;  //!< format to record audio in
     QAudioDeviceInfo m_deviceInfo;  //!< audio device info
     QString m_deviceName;  //!< name of input device
+    bool m_isSystemOutput = false;  //!< true if an audio output is captured instead of an input
+    QString m_systemOutputUid;  //!< UID of the captured output device (empty = all outputs)
     int m_channelIndex;  //!< 0 for left channel, 1 for right channel
 
     int m_analyzedTillIndex;  //!< the end index of the last analyzed FFT window in circular buffer

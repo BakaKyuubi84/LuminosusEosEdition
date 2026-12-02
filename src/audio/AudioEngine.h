@@ -82,6 +82,12 @@ private:
      */
     void initInputs();
 
+    /**
+     * @brief initSystemOutputs creates AudioInputAnalyzer objects that capture what is
+     * played on the audio outputs (macOS 14.2+ only, uses Core Audio process taps)
+     */
+    void initSystemOutputs();
+
 protected:
     MainController* const m_controller;  //!< a pointer to the MainController
     /**

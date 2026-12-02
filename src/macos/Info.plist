@@ -34,6 +34,8 @@
 	<string>NSApplication</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Luminosus uses the audio input for Sound2Light, level and beat detection blocks.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Luminosus can use the audio played on this Mac's outputs for Sound2Light, level and beat detection blocks.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Luminosus communicates with lighting consoles and other devices on your local network via OSC, Art-Net and sACN.</string>
 </dict>

@@ -493,6 +493,11 @@ macx {
     # to its dummy implementation and no MIDI devices are found on macOS):
     DEFINES += __MACOSX_CORE__
 
+    # Capture audio outputs for Sound2Light (Core Audio process taps, macOS 14.2+):
+    HEADERS += audio/MacSystemAudioCapture.h
+    OBJECTIVE_SOURCES += audio/MacSystemAudioCapture.mm
+    LIBS += -framework Foundation
+
     # Target architecture(s):
     # - By default the app is built natively for the architecture of the Qt
     #   installation in use (arm64 on Apple Silicon, x86_64 on Intel).
