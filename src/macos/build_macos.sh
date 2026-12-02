@@ -49,6 +49,11 @@ make -j"$JOBS"
 rm -rf "$APP/Contents/Frameworks" "$APP/Contents/PlugIns" "$APP/Contents/Resources/qml"
 "$MACDEPLOYQT" "$APP" -qmldir="$SRC_DIR/qml" -always-overwrite
 
+# macdeployqt misses indirect @rpath dependencies of Homebrew libraries
+# (e.g. libbrotlidec -> libbrotlicommon), which makes the app crash at launch
+# on Macs without Homebrew. Bundle anything it left out:
+python3 "$SCRIPT_DIR/bundle_dylibs.py" "$APP" "$("$QMAKE" -query QT_INSTALL_LIBS)"
+
 # Apple Silicon refuses to run unsigned arm64 code, so the bundle is always
 # signed (ad-hoc unless a Developer ID is given):
 SIGN_ARGS=(--force --deep --sign "$CODESIGN_IDENTITY")

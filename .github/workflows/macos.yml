@@ -45,7 +45,8 @@ jobs:
           echo "--- cocoa plugin deps"; otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" || true
           echo "--- non-bundled deps (should be system only)"
           find "$APP" -type f \( -name '*.dylib' -o -perm +111 \) -exec otool -L {} \; 2>/dev/null \
-            | grep -E '^\s+/(opt|usr/local)/' | sort -u || true
+            | grep -E '^\s+/(opt|usr/local)/' | sort -u > external.txt || true
+          if [ -s external.txt ]; then cat external.txt; echo "error: bundle references Homebrew libraries"; exit 1; fi
           echo "--- launch"
           QT_DEBUG_PLUGINS=1 "$APP/Contents/MacOS/luminosus" > launch.log 2>&1 &
           pid=$!

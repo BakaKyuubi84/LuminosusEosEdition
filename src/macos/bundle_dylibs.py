@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Copy non-system dylibs that macdeployqt missed into an app bundle.
+
+macdeployqt does not follow @rpath / @loader_path references of third-party
+libraries (e.g. Homebrew's libbrotlidec -> @rpath/libbrotlicommon), which
+leaves the bundle unable to load the cocoa platform plugin on machines
+without Homebrew. This script walks every Mach-O file in the bundle, copies
+each missing non-system dependency into Contents/Frameworks and rewrites the
+references to @executable_path/../Frameworks/<name>.
+
+Usage: bundle_dylibs.py path/to/App.app [extra/lib/dir ...]
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+SYSTEM_PREFIXES = ("/System/", "/usr/lib/")
+
+
+def run(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+
+def is_macho(path):
+    try:
+        with open(path, "rb") as f:
+            magic = f.read(4)
+    except OSError:
+        return False
+    return magic in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
+
+
+def deps(path):
+    lines = run("otool", "-L", path).splitlines()[1:]
+    own_id = run("otool", "-D", path).splitlines()[1:]
+    own_id = own_id[0].strip() if own_id else None
+    result = []
+    for line in lines:
+        name = line.strip().split(" (compatibility")[0]
+        if name and name != own_id:
+            result.append(name)
+    return result
+
+
+def rpaths(path):
+    out = run("otool", "-l", path).splitlines()
+    found = []
+    for i, line in enumerate(out):
+        if "cmd LC_RPATH" in line:
+            for follow in out[i + 1:i + 4]:
+                follow = follow.strip()
+                if follow.startswith("path "):
+                    found.append(follow.split(" ", 1)[1].split(" (offset")[0])
+    return found
+
+
+def main():
+    app = os.path.abspath(sys.argv[1])
+    frameworks = os.path.join(app, "Contents", "Frameworks")
+    os.makedirs(frameworks, exist_ok=True)
+
+    search_dirs = list(sys.argv[2:])
+    try:
+        brew = run("brew", "--prefix").strip()
+        search_dirs += [os.path.join(brew, "lib")]
+        opt = os.path.join(brew, "opt")
+        if os.path.isdir(opt):
+            search_dirs += [os.path.join(opt, d, "lib") for d in sorted(os.listdir(opt))]
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    search_dirs += ["/opt/homebrew/lib", "/usr/local/lib"]
+
+    queue = []
+    for root, _, files in os.walk(app):
+        for f in files:
+            p = os.path.join(root, f)
+            if not os.path.islink(p) and is_macho(p):
+                queue.append(p)
+
+    done = set()
+    while queue:
+        binary = queue.pop()
+        if binary in done:
+            continue
+        done.add(binary)
+        binary_rpaths = rpaths(binary)
+        for dep in deps(binary):
+            if dep.startswith(SYSTEM_PREFIXES) or ".framework/" in dep:
+                continue
+            base = os.path.basename(dep)
+            target = os.path.join(frameworks, base)
+            new_ref = "@executable_path/../Frameworks/" + base
+            if not os.path.exists(target):
+                source = None
+                if dep.startswith("/"):
+                    source = dep
+                else:
+                    candidates = [os.path.join(d, base) for d in search_dirs]
+                    candidates += [os.path.join(r, base) for r in binary_rpaths if r.startswith("/")]
+                    source = next((c for c in candidates if os.path.exists(c)), None)
+                if source is None or not os.path.exists(source):
+                    sys.exit(f"error: cannot find {dep} (needed by {binary})")
+                print(f"bundling {base} (from {os.path.realpath(source)})")
+                shutil.copy2(os.path.realpath(source), target)
+                os.chmod(target, 0o755)
+                run("install_name_tool", "-id", new_ref, target)
+                queue.append(target)
+            if dep != new_ref:
+                os.chmod(binary, os.stat(binary).st_mode | 0o200)
+                run("install_name_tool", "-change", dep, new_ref, binary)
+
+
+if __name__ == "__main__":
+    main()

@@ -435,6 +435,7 @@ DISTFILES += \
     macos/Info.plist \
     macos/Luminosus.entitlements \
     macos/build_macos.sh \
+    macos/bundle_dylibs.py \
     amazon_dash.py \
     GoogleCloudSpeech_gRPC_Notes.txt \
     speech_recognition_server.py
