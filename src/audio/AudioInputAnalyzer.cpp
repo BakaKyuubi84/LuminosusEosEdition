@@ -1,5 +1,9 @@
 #include "AudioInputAnalyzer.h"
 
+#ifdef Q_OS_MACOS
+#include "MacSystemAudioCapture.h"
+#endif
+
 #include "core/MainController.h"
 
 #include <QDebug>
@@ -82,6 +86,7 @@ AudioInputAnalyzer::AudioInputAnalyzer(QAudioDeviceInfo inputInfo, int channelIn
 }
 
 AudioInputAnalyzer::~AudioInputAnalyzer() {
+    stopSystemOutputCapture();
     if (!m_audioInput.isNull()) {
         m_audioInput->stop();
         m_audioInput->deleteLater();
@@ -131,13 +136,17 @@ void AudioInputAnalyzer::addReference(void* ref) {
         m_circBuffer.fill(0.0, m_circBuffer.capacity());
         m_spectralFluxHistory.fill(0.0, m_spectralFluxHistory.capacity());
         m_spectralColorHistory.fill(0.0, m_spectralColorHistory.capacity());
-        createAudioInputForMusic();
-        if (!m_audioInput) return;
-        if (m_audioInput->volume() < 1.0) m_audioInput->setVolume(1.0);
-        m_audioRecordDevice = m_audioInput->start();
+        if (m_isSystemOutput) {
+            if (!startSystemOutputCapture()) return;
+        } else {
+            createAudioInputForMusic();
+            if (!m_audioInput) return;
+            if (m_audioInput->volume() < 1.0) m_audioInput->setVolume(1.0);
+            m_audioRecordDevice = m_audioInput->start();
+        }
         if (!m_audioRecordDevice) {
             qCritical() << "Could not start audio capture.";
-            qCritical() << m_audioInput->error();
+            if (m_audioInput) qCritical() << m_audioInput->error();
             return;
         } else {
             connect(m_audioRecordDevice, SIGNAL(readyRead()), this, SLOT(audioDataReady()));
@@ -161,7 +170,50 @@ void AudioInputAnalyzer::removeReference(void* ref) {
             m_audioInput = nullptr;
             m_audioRecordDevice = nullptr;  // is deleted by QAudioInput
         }
+        stopSystemOutputCapture();
     }
+}
+
+void AudioInputAnalyzer::setSystemOutputSource(const QString& deviceUid) {
+    m_isSystemOutput = true;
+    m_systemOutputUid = deviceUid;
+}
+
+bool AudioInputAnalyzer::startSystemOutputCapture() {
+#ifdef Q_OS_MACOS
+    stopSystemOutputCapture();
+    MacSystemAudioCapture* capture = new MacSystemAudioCapture(m_systemOutputUid, this);
+    if (!capture->start()) {
+        qCritical() << "Could not capture audio output" << m_deviceName << ":" << capture->errorString();
+        capture->deleteLater();
+        return false;
+    }
+    // the capture always delivers interleaved stereo 16 bit PCM:
+    QAudioFormat format;
+    format.setSampleRate(MacSystemAudioCapture::SAMPLE_RATE);
+    format.setChannelCount(MacSystemAudioCapture::CHANNEL_COUNT);
+    format.setSampleSize(16);
+    format.setCodec("audio/pcm");
+    format.setByteOrder(QAudioFormat::LittleEndian);
+    format.setSampleType(QAudioFormat::SignedInt);
+    m_audioFormat = format;
+    m_audioRecordDevice = capture;
+    return true;
+#else
+    qCritical() << "Capturing audio outputs is only supported on macOS.";
+    return false;
+#endif
+}
+
+void AudioInputAnalyzer::stopSystemOutputCapture() {
+#ifdef Q_OS_MACOS
+    if (!m_isSystemOutput || !m_audioRecordDevice) return;
+    MacSystemAudioCapture* capture = qobject_cast<MacSystemAudioCapture*>(m_audioRecordDevice.data());
+    if (!capture) return;
+    capture->stop();
+    capture->deleteLater();
+    m_audioRecordDevice = nullptr;
+#endif
 }
 
 void AudioInputAnalyzer::addReferenceForBpm(void* ref) {
@@ -195,6 +247,10 @@ void AudioInputAnalyzer::startSpeechRecording() {
     }
     if (m_isRecordingSpeech) {
         qWarning() << "Already recording.";
+        return;
+    }
+    if (m_isSystemOutput) {
+        qWarning() << "Speech recording is not supported for audio outputs.";
         return;
     }
 

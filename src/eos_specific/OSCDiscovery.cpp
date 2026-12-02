@@ -99,12 +99,43 @@ bool OSCDiscoveryClient::SendRequest()
 	char *buf = packet.Create(bufBytes);
 	if( buf )
 	{
+		// Send the request to the broadcast address of each network interface.
+		// The limited broadcast address 255.255.255.255 alone is not enough:
+		// macOS (and some Linux setups) only send it out of the primary interface
+		// (e.g. Wi-Fi), so consoles on another network (e.g. a wired lighting
+		// network) would never receive the request.
+		QList<QHostAddress> targets;
+		targets << QHostAddress(QHostAddress::Broadcast);
+		for(const QNetworkInterface &iface : QNetworkInterface::allInterfaces())
+		{
+			const QNetworkInterface::InterfaceFlags flags = iface.flags();
+			if( !(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning) ||
+				!(flags & QNetworkInterface::CanBroadcast) || (flags & QNetworkInterface::IsLoopBack) )
+				continue;
+			for(const QNetworkAddressEntry &entry : iface.addressEntries())
+			{
+				const QHostAddress broadcast = entry.broadcast();
+				if(entry.ip().protocol() != QAbstractSocket::IPv4Protocol || broadcast.isNull())
+					continue;
+				if( !targets.contains(broadcast) )
+					targets << broadcast;
+			}
+		}
+
+		QStringList targetNames;
+		for(const QHostAddress &target : targets)
+			targetNames << target.toString();
+		m_pClient->OSCDiscoveryClientClient_Log( QString("OSC discovery request sent to %1 port %2").arg(targetNames.join(", ")).arg(m_DiscoverServerPort) );
+
 		QUdpSocket requestSocket;
-        qint64 bytesSent = requestSocket.writeDatagram(buf, qint64(bufBytes), QHostAddress::Broadcast, m_DiscoverServerPort);
-		if(bytesSent >= 0)
-			success = true;
-		else
-			m_pClient->OSCDiscoveryClientClient_Log( QString("OSC discovery client writeDatagram(%1) failed with error %2").arg(m_DiscoverServerPort).arg(requestSocket.errorString()) );
+		for(const QHostAddress &target : targets)
+		{
+			qint64 bytesSent = requestSocket.writeDatagram(buf, qint64(bufBytes), target, m_DiscoverServerPort);
+			if(bytesSent >= 0)
+				success = true;
+			else
+				m_pClient->OSCDiscoveryClientClient_Log( QString("OSC discovery client writeDatagram(%1:%2) failed with error %3").arg(target.toString()).arg(m_DiscoverServerPort).arg(requestSocket.errorString()) );
+		}
 
 		delete[] buf;
 	}
@@ -234,7 +265,8 @@ void OSCDiscoveryClient::DebugPrintServers() const
 void OSCDiscoveryClient::run()
 {
 	QUdpSocket listenSocket;
-	if( listenSocket.bind(m_DiscoveryClientPort) )
+	// share the port in case another OSC app on this computer also listens for discovery replies:
+	if( listenSocket.bind(QHostAddress::AnyIPv4, m_DiscoveryClientPort, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint) )
 	{
 		m_pClient->OSCDiscoveryClientClient_Log( QString("OSC discovery client listening on port %1").arg(m_DiscoveryClientPort) );
 

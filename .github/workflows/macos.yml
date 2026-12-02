@@ -1,0 +1,60 @@
+name: macOS build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15           # Apple Silicon
+            arch: arm64
+          - runner: macos-15-intel     # Intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    name: macOS ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 5.15 (Homebrew, native for this architecture)
+        run: brew install qt@5
+
+      - name: Build, bundle and sign
+        env:
+          ARCHS: ${{ matrix.arch }}
+        run: |
+          export QMAKE="$(brew --prefix qt@5)/bin/qmake"
+          ./src/macos/build_macos.sh
+
+      - name: Check architecture
+        run: |
+          archs="$(lipo -archs build-macos-${{ matrix.arch }}/luminosus.app/Contents/MacOS/luminosus)"
+          echo "$archs"
+          [[ "$archs" == *"${{ matrix.arch }}"* ]]
+
+      - name: Inspect bundle and smoke-test launch
+        run: |
+          APP=build-macos-${{ matrix.arch }}/luminosus.app
+          echo "--- qt.conf"; cat "$APP/Contents/Resources/qt.conf" || true
+          echo "--- plugins"; find "$APP/Contents/PlugIns" -name '*.dylib' | head -50
+          echo "--- frameworks"; ls "$APP/Contents/Frameworks"
+          echo "--- cocoa plugin deps"; otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" || true
+          echo "--- dependency check (everything non-system must resolve inside the bundle)"
+          python3 src/macos/bundle_dylibs.py --check "$APP"
+          echo "--- launch"
+          QT_DEBUG_PLUGINS=1 "$APP/Contents/MacOS/luminosus" > launch.log 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 $pid 2>/dev/null; then echo "App still running after 15s: OK"; kill $pid; status=0
+          else wait $pid; status=$?; echo "App exited with status $status"; fi
+          tail -80 launch.log
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luminosus-macOS-${{ matrix.arch }}
+          path: build-macos-${{ matrix.arch }}/*.dmg

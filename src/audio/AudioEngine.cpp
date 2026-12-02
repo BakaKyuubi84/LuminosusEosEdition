@@ -4,6 +4,10 @@
 #include "AudioInputAnalyzer.h"
 #include "SpeechInputAnalyzer.h"
 
+#ifdef Q_OS_MACOS
+#include "MacSystemAudioCapture.h"
+#endif
+
 #include <QDebug>
 
 
@@ -170,6 +174,10 @@ void AudioEngine::initInputs() {
             }
         }
     }
+#ifdef Q_OS_MACOS
+    initSystemOutputs();
+#endif
+
     // if no devices were found, create a dummy input device:
     if (m_audioInputs.isEmpty()) {
         const QString channelName = "No Input";
@@ -179,4 +187,29 @@ void AudioEngine::initInputs() {
         QQmlEngine::setObjectOwnership(m_audioInputs[channelName], QQmlEngine::CppOwnership);
         QQmlEngine::setObjectOwnership(m_speechInputs[channelName], QQmlEngine::CppOwnership);
     }
+}
+
+void AudioEngine::initSystemOutputs() {
+#ifdef Q_OS_MACOS
+    if (!MacSystemAudioCapture::isSupported()) {
+        qInfo() << "Using audio outputs for Sound2Light requires macOS 14.2 or later.";
+        return;
+    }
+    // what is played on an output can be captured like an input,
+    // left and right channel are provided as separate entries like for stereo inputs:
+    auto addOutput = [this](const QString& name, const QString& uid) {
+        for (int ch = 0; ch < MacSystemAudioCapture::CHANNEL_COUNT; ++ch) {
+            const QString channelName = name + (ch == 0 ? " Left" : " Right");
+            qDebug() << "Audio Output Found:" << channelName;
+            AudioInputAnalyzer* analyzer = new AudioInputAnalyzer(QAudioDeviceInfo(), ch, channelName, m_controller);
+            analyzer->setSystemOutputSource(uid);
+            m_audioInputs[channelName] = analyzer;
+            QQmlEngine::setObjectOwnership(analyzer, QQmlEngine::CppOwnership);
+        }
+    };
+    addOutput("Output: All System Audio", QString());
+    for (const MacAudioOutputDevice& device: MacSystemAudioCapture::availableOutputDevices()) {
+        addOutput("Output: " + device.name, device.uid);
+    }
+#endif
 }

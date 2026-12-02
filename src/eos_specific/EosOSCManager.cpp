@@ -33,16 +33,20 @@ EosOSCManager::EosOSCManager(MainController* controller)
 }
 
 void EosOSCManager::OSCDiscoveryClientClient_Found(const OSCDiscoveryClient::sDiscoveryServer& server) {
-    for (QJsonValueRef ref: m_discoveredConsoles) {
-        QJsonObject console = ref.toObject();
-        if (console["ip"] == server.hostAddress.toString()) return;
-    }
+    // this is called from the discovery thread,
+    // update the list in the main thread because it is used by the GUI:
     QJsonObject obj;
     obj["name"] = server.name;
     obj["ip"] = server.hostAddress.toString();
     obj["port"] = server.port;
-    m_discoveredConsoles.append(obj);
-    emit discoveredConsolesChanged();
+    QMetaObject::invokeMethod(this, [this, obj]() {
+        for (QJsonValueRef ref: m_discoveredConsoles) {
+            QJsonObject console = ref.toObject();
+            if (console["ip"] == obj["ip"]) return;
+        }
+        m_discoveredConsoles.append(obj);
+        emit discoveredConsolesChanged();
+    }, Qt::QueuedConnection);
 }
 
 void EosOSCManager::onIncomingMessage(const OSCMessage& msg) {
