@@ -21,3 +21,26 @@ The current release for Windows, Mac and Android and more information including 
 # Screenshot
 
 ![screenshot](https://www.luminosus.org/img/all_blocks.png)
+
+# Building on macOS (Apple Silicon and Intel)
+
+Luminosus builds natively for Apple Silicon (M1/M2/M3/M4, `arm64`) as well as Intel (`x86_64`) Macs with Qt 5.15:
+
+```bash
+brew install qt@5
+./src/macos/build_macos.sh
+```
+
+The script builds for the architecture of the Qt installation in use (with Homebrew on an Apple Silicon Mac: `arm64`),
+bundles the Qt frameworks with `macdeployqt`, signs the app (ad-hoc by default, which Apple Silicon requires to launch it)
+and creates `build-macos-<arch>/Luminosus-macOS-<arch>.dmg`.
+
+Options (environment variables):
+
+- `ARCHS="x86_64 arm64"` builds a universal binary (requires a Qt build that contains both architectures).
+- `QMAKE=/path/to/qmake` selects a specific Qt installation.
+- `CODESIGN_IDENTITY="Developer ID Application: ..."` signs with the hardened runtime and `src/macos/Luminosus.entitlements` for distribution / notarization.
+
+When building from Qt Creator instead, the same settings are applied by `luminosus.pro`; pass `LUMINOSUS_MAC_ARCHS="x86_64 arm64"` as an additional qmake argument for a universal build.
+
+The GitHub Actions workflow in `.github/workflows/macos.yml` builds and uploads DMGs for both architectures.

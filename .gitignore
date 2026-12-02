@@ -37,4 +37,4 @@ Makefile*
 
 build-luminosus*/
 
-*.qmlc
+*.qmlcbuild-macos-*/

@@ -1,0 +1,42 @@
+name: macOS build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14   # Apple Silicon (M1)
+            arch: arm64
+          - runner: macos-13   # Intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    name: macOS ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 5.15 (Homebrew, native for this architecture)
+        run: brew install qt@5
+
+      - name: Build, bundle and sign
+        env:
+          ARCHS: ${{ matrix.arch }}
+        run: |
+          export QMAKE="$(brew --prefix qt@5)/bin/qmake"
+          ./src/macos/build_macos.sh
+
+      - name: Check architecture
+        run: |
+          archs="$(lipo -archs build-macos-${{ matrix.arch }}/luminosus.app/Contents/MacOS/luminosus)"
+          echo "$archs"
+          [[ "$archs" == *"${{ matrix.arch }}"* ]]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luminosus-macOS-${{ matrix.arch }}
+          path: build-macos-${{ matrix.arch }}/*.dmg

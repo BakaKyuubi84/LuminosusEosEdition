@@ -432,6 +432,9 @@ DISTFILES += \
     ios/artwork/Icon_76@2x.png \
     ios/artwork/iTunesArtwork.png \
     ios/artwork/iTunesArtwork@2x.png \
+    macos/Info.plist \
+    macos/Luminosus.entitlements \
+    macos/build_macos.sh \
     amazon_dash.py \
     GoogleCloudSpeech_gRPC_Notes.txt \
     speech_recognition_server.py
@@ -482,6 +485,34 @@ win64:LIBS += -luser32
 
 #include CoreMIDI framework on Mac for RtMidi
 macx:LIBS += -framework CoreMIDI -framework CoreAudio -framework CoreFoundation
+
+# ------------------ macOS (Intel + Apple Silicon) -----------------------
+macx {
+    # Select the CoreMIDI backend of RtMidi (without this RtMidi falls back
+    # to its dummy implementation and no MIDI devices are found on macOS):
+    DEFINES += __MACOSX_CORE__
+
+    # Target architecture(s):
+    # - By default the app is built natively for the architecture of the Qt
+    #   installation in use (arm64 on Apple Silicon, x86_64 on Intel).
+    # - A universal binary can be requested with a universal Qt build:
+    #     qmake LUMINOSUS_MAC_ARCHS="x86_64 arm64"
+    !isEmpty(LUMINOSUS_MAC_ARCHS) {
+        QMAKE_APPLE_DEVICE_ARCHS = $$LUMINOSUS_MAC_ARCHS
+    } else:contains(QMAKE_HOST.arch, arm64) {
+        QMAKE_APPLE_DEVICE_ARCHS = arm64
+    }
+    message("Building Luminosus for macOS architecture(s): $$QMAKE_APPLE_DEVICE_ARCHS")
+
+    # Minimum macOS version (arm64 slices always require macOS 11 or later,
+    # the compiler raises the minimum for that slice automatically):
+    QMAKE_MACOSX_DEPLOYMENT_TARGET = 10.13
+
+    # App bundle metadata (microphone / local network usage descriptions,
+    # HiDPI support, version numbers):
+    QMAKE_TARGET_BUNDLE_PREFIX = org.luminosus
+    QMAKE_INFO_PLIST = $$PWD/macos/Info.plist
+}
 
 # Build with RtMidi for Midi support on Windows, Linux and Mac, but not on mobile:
 !mobile_platform {

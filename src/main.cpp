@@ -59,7 +59,7 @@ void setDpProperty(QQmlApplicationEngine& engine) {
 	if (QSysInfo::productType() == "android" || QSysInfo::productType() == "ios") {
         double normDPI = 160;
 		scaleFactor = (int(QGuiApplication::primaryScreen()->physicalDotsPerInch()) / QGuiApplication::primaryScreen()->devicePixelRatio()) / normDPI;
-	} else if (QSysInfo::productType() == "osx") {
+	} else if (QSysInfo::productType() == "osx" || QSysInfo::productType() == "macos") {
         double normDPI = 72;
 		scaleFactor = (int(QGuiApplication::primaryScreen()->logicalDotsPerInch()) / QGuiApplication::primaryScreen()->devicePixelRatio()) / normDPI;
     } else {
