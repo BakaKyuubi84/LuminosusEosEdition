@@ -9,6 +9,9 @@ each missing non-system dependency into Contents/Frameworks and rewrites the
 references to @executable_path/../Frameworks/<name>.
 
 Usage: bundle_dylibs.py path/to/App.app [extra/lib/dir ...]
+       bundle_dylibs.py --check path/to/App.app
+           (only verify that every non-system dependency resolves inside
+           the bundle; exits non-zero otherwise)
 """
 import os
 import shutil
@@ -55,7 +58,44 @@ def rpaths(path):
     return found
 
 
+def resolve(ref, binary, app):
+    macos_dir = os.path.join(app, "Contents", "MacOS")
+    if ref.startswith("@executable_path/"):
+        return [os.path.join(macos_dir, ref[len("@executable_path/"):])]
+    if ref.startswith("@loader_path/"):
+        return [os.path.join(os.path.dirname(binary), ref[len("@loader_path/"):])]
+    if ref.startswith("@rpath/"):
+        result = []
+        for r in rpaths(binary) + rpaths(os.path.join(macos_dir, os.listdir(macos_dir)[0])):
+            r = r.replace("@executable_path", macos_dir).replace("@loader_path", os.path.dirname(binary))
+            result.append(os.path.join(r, ref[len("@rpath/"):]))
+        return result
+    return [ref]
+
+
+def check(app):
+    problems = []
+    for root, _, files in os.walk(app):
+        for f in files:
+            p = os.path.join(root, f)
+            if os.path.islink(p) or not is_macho(p):
+                continue
+            for dep in deps(p):
+                if dep.startswith(SYSTEM_PREFIXES):
+                    continue
+                candidates = [os.path.normpath(c) for c in resolve(dep, p, app)]
+                ok = any(c.startswith(app + os.sep) and os.path.exists(c) for c in candidates)
+                if not ok:
+                    problems.append(f"{os.path.relpath(p, app)} -> {dep}")
+    for problem in sorted(set(problems)):
+        print("unresolved:", problem)
+    print(f"{len(set(problems))} unresolved dependencies")
+    return 1 if problems else 0
+
+
 def main():
+    if sys.argv[1] == "--check":
+        sys.exit(check(os.path.abspath(sys.argv[2])))
     app = os.path.abspath(sys.argv[1])
     frameworks = os.path.join(app, "Contents", "Frameworks")
     os.makedirs(frameworks, exist_ok=True)
